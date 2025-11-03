@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Nifty Intraday Dashboard</title>
+  <script src="https://s3.tradingview.com/tv.js"></script>
+  <style>
+    * { box-sizing: border-box; margin:0; padding:0; }
+    body { font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg,#0b1220 0%, #051428 100%); color:#fff; padding:20px; }
+    .container{ max-width:1200px; margin:0 auto; }
+    .header{ text-align:center; margin-bottom:18px; }
+    .header h1{ font-size:1.6rem; background:linear-gradient(90deg,#00d4ff,#0099ff); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+    .grid{ display:grid; grid-template-columns: 2fr 1fr; gap:16px; align-items:start; }
+    .card{ background: rgba(255,255,255,0.03); border:1px solid rgba(0,212,255,0.06); padding:14px; border-radius:10px; box-shadow: 0 6px 20px rgba(0,0,0,0.4); }
+    .tradingview-widget-container{ width:100%; height:520px; }
+    .status{ display:flex; justify-content:space-between; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
+    .price{ font-size:1.4rem; font-weight:700; color:#00d4ff; }
+    .change.up{ color:#00ff88; } .change.down{ color:#ff6b6b; }
+    .signals .title{ font-weight:700; color:#00d4ff; margin-bottom:10px; }
+    .signal-box{ padding:12px; border-radius:8px; margin-bottom:10px; }
+    .signal-box.buy{ border-left:4px solid #00ff88; background: rgba(0,255,136,0.06); }
+    .signal-box.sell{ border-left:4px solid #ff6b6b; background: rgba(255,107,107,0.06); }
+    .signal-box.hold{ border-left:4px solid #ffd166; background: rgba(255,209,102,0.04); }
+    .ind-grid{ display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-top:8px; }
+    .ind{ padding:8px; border-radius:6px; background: rgba(255,255,255,0.02); text-align:center; }
+    footer{ margin-top:16px; text-align:center; color:#9aa6b2; font-size:0.85rem; }
+    @media (max-width:800px){ .grid{ grid-template-columns:1fr; } .tradingview-widget-container{ height:360px; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>📈 Nifty Intraday Dashboard</h1>
+      <div style="color:#9aa6b2; font-size:0.9rem;">Live TradingView chart + server-proxied Yahoo Finance data & AI-like signals</div>
+    </div>
+
+    <div class="card status" id="statusBar">
+      <div>
+        <div class="price" id="price">₹0.00</div>
+        <div id="symbol" style="color:#9aa6b2;">NSE:NIFTY50</div>
+      </div>
+      <div style="text-align:right;">
+        <div id="change" class="change">+0.00%</div>
+        <div id="updateTime" style="color:#9aa6b2; font-size:0.85rem;">Updating...</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div id="chart" class="tradingview-widget-container"></div>
+      </div>
+
+      <div class="card signals">
+        <div class="title">🎯 Real-time Signals</div>
+
+        <div id="mainSignal" class="signal-box hold">
+          <div style="font-weight:700;" id="mainSignalValue">LOADING...</div>
+          <div id="mainSignalDetails" style="color:#9aa6b2; margin-top:6px;">Waiting for data...</div>
+        </div>
+
+        <div class="ind-grid">
+          <div class="ind">
+            <div style="font-size:0.85rem; color:#9aa6b2;">RSI (14)</div>
+            <div id="rsiValue" style="font-weight:700;">--</div>
+          </div>
+          <div class="ind">
+            <div style="font-size:0.85rem; color:#9aa6b2;">MACD</div>
+            <div id="macdValue" style="font-weight:700;">--</div>
+          </div>
+          <div class="ind">
+            <div style="font-size:0.85rem; color:#9aa6b2;">EMA(20)</div>
+            <div id="emaValue" style="font-weight:700;">--</div>
+          </div>
+          <div class="ind">
+            <div style="font-size:0.85rem; color:#9aa6b2;">Bollinger</div>
+            <div id="bbValue" style="font-weight:700;">--</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <footer>
+      ⚠️ For educational/demo purposes only — Not financial advice. Backend proxies Yahoo Finance to avoid CORS.
+    </footer>
+  </div>
+
+<script>
+  function initTradingViewWidget() {
+    try {
+      new TradingView.widget({
+        "autosize": true,
+        "symbol": "NSE:NIFTY50",
+        "interval": "5",
+        "timezone": "Asia/Kolkata",
+        "theme": "dark",
+        "style": "1",
+        "locale": "en",
+        "toolbar_bg": "rgba(255,255,255,0.03)",
+        "enable_publishing": false,
+        "allow_symbol_change": true,
+        "container_id": "chart"
+      });
+    } catch (e) {
+      console.error("TradingView error:", e);
+      document.getElementById('chart').innerText = "TradingView failed to load.";
+    }
+  }
+
+  async function fetchChart() {
+    try {
+      const resp = await fetch('/api/chart?range=1d&interval=1m');
+      if (!resp.ok) throw new Error('Network ' + resp.status);
+      const json = await resp.json();
+      return json;
+    } catch (err) {
+      console.warn('Fetch /api/chart failed:', err);
+      return null;
+    }
+  }
+
+  function updateFromChart(data) {
+    if (!data || !data.latest) return;
+    const latest = data.latest;
+    document.getElementById('price').textContent = '₹' + (latest.price || 0).toFixed(2);
+    const changeEl = document.getElementById('change');
+    const cp = latest.change || 0;
+    changeEl.textContent = (cp>=0?'+':'') + cp.toFixed(2) + '%';
+    changeEl.className = 'change ' + (cp>=0? 'up':'down');
+    document.getElementById('updateTime').textContent = 'Updated: ' + new Date(latest.timestamp).toLocaleTimeString('en-IN');
+
+    // indicators & signal
+    const sig = data.signal || {};
+    const main = document.getElementById('mainSignal');
+    main.className = 'signal-box ' + sig.signal?.toLowerCase();
+    document.getElementById('mainSignalValue').textContent = (sig.signal || 'HOLD') + ' (' + (sig.confidence||0) + '%)';
+    document.getElementById('mainSignalDetails').textContent = sig.details || '';
+
+    document.getElementById('rsiValue').textContent = (sig.latestRsi? sig.latestRsi.toFixed(1): '--');
+    document.getElementById('macdValue').textContent = (sig.macdTrend || '--');
+    document.getElementById('emaValue').textContent = (sig.latestEma20? sig.latestEma20.toFixed(2): '--');
+    if (sig.latestBb && sig.latestBb.upper) {
+      document.getElementById('bbValue').textContent = 'U:' + sig.latestBb.upper.toFixed(1) + ' M:' + sig.latestBb.middle.toFixed(1) + ' L:' + sig.latestBb.lower.toFixed(1);
+    } else {
+      document.getElementById('bbValue').textContent = '--';
+    }
+  }
+
+  window.addEventListener('load', () => {
+    initTradingViewWidget();
+    // first fetch and then every 5s
+    (async function poll(){
+      const data = await fetchChart();
+      if (data) updateFromChart(data);
+      setTimeout(poll, 5000);
+    })();
+  });
+</script>
+</body>
+</html>
